@@ -199,21 +199,29 @@
     renderAll();
   }
 
-  async function addStudent() {
-    if (!sName.value.trim()) return;
+    async function addStudent() {
+    const nameVal = sName.value.trim();
+    if (!nameVal) return alert("اكتب اسم الطالب أولاً.");
+    if (!currentUser) return alert("انتهت الجلسة، سجل الدخول مرة أخرى.");
+
     const { data, error } = await sb.from("students").insert({
       user_id: currentUser.id,
-      name: sName.value.trim(),
+      name: nameVal,
       hourly_rate: Number(sRate.value || 0),
       default_transport: Number(sTrans.value || 0),
       is_archived: false
     }).select().single();
-    if (error) return alert(error.message);
+
+    if (error) {
+      return alert(`تعذر حفظ الطالب (${error.code || "ERR"}): ${error.message}`);
+    }
+
     sName.value = ""; sRate.value = ""; sTrans.value = "";
     students.unshift(data);
     selectedStudentId = data.id;
     renderAll();
   }
+
 
   async function toggleArchiveStudent() {
     const st = students.find(x => x.id === selectedStudentId);
