@@ -9,7 +9,7 @@
     :root { --bg:#f5f7fb; --card:#fff; --ink:#0f172a; --muted:#64748b; --pri:#0f766e; --danger:#b91c1c; --line:#e2e8f0; }
     * { box-sizing:border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin:0; background:var(--bg); color:var(--ink); padding:16px; }
-    .wrap { max-width:740px; margin:0 auto; }
+    .wrap { max-width:760px; margin:0 auto; }
     .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
     h1,h2,h3 { margin:0 0 10px; }
     .row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center; }
@@ -19,8 +19,12 @@
     button.sec { background:#e2e8f0; color:var(--ink); }
     button.danger { background:#fee2e2; color:var(--danger); }
     button.sm { padding:6px 10px; font-size:13px; }
-    .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
-    .chip { padding:6px 10px; border-radius:999px; background:#f1f5f9; color:var(--ink); border:1px solid var(--line); font-size:13px; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
+    .tab { padding:8px 14px; border-radius:999px; background:#f1f5f9; color:var(--ink); border:1px solid var(--line); font-size:14px; font-weight:600; }
+    .tab.active { background:var(--pri); color:#fff; border-color:var(--pri); }
+    .chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 10px; }
+    .chip { padding:6px 11px; border-radius:999px; background:#f1f5f9; color:var(--ink); border:1px solid var(--line); font-size:13px; }
+    .chip.active { background:#ccfbf1; color:#0f766e; border-color:#0f766e; font-weight:700; }
     .hidden { display:none; }
     .item { border-top:1px solid var(--line); padding:10px 0; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
     .muted { color:var(--muted); font-size:13px; }
@@ -54,29 +58,33 @@
     </div>
 
     <div class="card">
-      <h3>إضافة طالب</h3>
+      <h3>الطلاب</h3>
+      <div class="tabs" id="studentTabs"></div>
       <div class="row">
-        <input id="sName" placeholder="اسم الطالب" />
-        <input id="sRate" type="number" step="0.5" placeholder="سعر الساعة (ريال)" />
-        <input id="sTrans" type="number" step="1" placeholder="مواصلات افتراضية" />
-        <button onclick="addStudent()">حفظ</button>
-      </div>
-      <div class="row">
-        <select id="studentSelect" onchange="renderAll()"></select>
+        <select id="studentSelect" onchange="selectStudent(this.value)"></select>
         <label class="muted" style="display:flex;gap:6px;align-items:center;">
           <input type="checkbox" id="showArchived" onchange="renderAll()" style="min-width:auto;" />
           إظهار المؤرشفين
         </label>
         <button class="sec sm" onclick="toggleArchiveStudent()">أرشفة / استعادة</button>
       </div>
+      <div class="row" style="margin-top:12px;">
+        <input id="sName" placeholder="اسم الطالب" />
+        <input id="sRate" type="number" step="0.5" placeholder="سعر الساعة (ريال)" />
+        <input id="sTrans" type="number" step="1" placeholder="مواصلات افتراضية" />
+        <button onclick="addStudent()">حفظ طالب</button>
+      </div>
     </div>
 
     <div class="card">
-      <h3>إضافة زيارة</h3>
+      <h3>إضافة زيارة — <span id="activeStudentLabel" style="color:var(--pri);"></span></h3>
       <div class="row">
         <input id="vDate" type="date" />
-        <input id="vHours" type="number" step="0.25" placeholder="عدد الساعات (مثال 1.5)" />
-        <input id="vTrans" type="number" step="1" placeholder="مواصلات الزيارة" />
+        <input id="vHours" type="number" step="0.25" placeholder="عدد الساعات (مثال 1.5)" oninput="highlightHourChip()" />
+      </div>
+      <div class="chips" id="hourChips"></div>
+      <div class="row">
+        <input id="vTrans" type="number" step="1" placeholder="مواصلات الزيارة" oninput="highlightTransChip()" />
       </div>
       <div class="chips" id="transChips"></div>
       <div class="row">
@@ -122,16 +130,37 @@
   const SUPABASE_KEY = "sb_publishable_USpt3TXtTOxMKp_napRdYg_f7xog0ME";
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  let currentUser = null, students = [], visits = [], editingVisitId = null;
+  let currentUser = null, students = [], visits = [], editingVisitId = null, selectedStudentId = null;
 
   document.getElementById("vDate").valueAsDate = new Date();
-  const chipsEl = document.getElementById("transChips");
-  [0,15,20,25,30,35,40].forEach(v => {
+
+  const HOUR_PRESETS = [1, 1.25, 1.5, 2, 3];
+  const TRANS_PRESETS = [0, 15, 20, 25, 30, 35, 40];
+
+  const hourChipsEl = document.getElementById("hourChips");
+  HOUR_PRESETS.forEach(h => {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "chip"; b.textContent = v + " ر.س";
-    b.onclick = () => document.getElementById("vTrans").value = v;
-    chipsEl.appendChild(b);
+    b.type = "button"; b.className = "chip"; b.dataset.val = h; b.textContent = h + " س";
+    b.onclick = () => { document.getElementById("vHours").value = h; highlightHourChip(); };
+    hourChipsEl.appendChild(b);
   });
+
+  const transChipsEl = document.getElementById("transChips");
+  TRANS_PRESETS.forEach(v => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.dataset.val = v; b.textContent = v + " ر.س";
+    b.onclick = () => { document.getElementById("vTrans").value = v; highlightTransChip(); };
+    transChipsEl.appendChild(b);
+  });
+
+  function highlightHourChip() {
+    const val = Number(document.getElementById("vHours").value);
+    hourChipsEl.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", Number(c.dataset.val) === val));
+  }
+  function highlightTransChip() {
+    const val = Number(document.getElementById("vTrans").value);
+    transChipsEl.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", Number(c.dataset.val) === val));
+  }
 
   async function initAuth() {
     const { data: { session } } = await sb.auth.getSession();
@@ -165,6 +194,11 @@
     renderAll();
   }
 
+  function selectStudent(id) {
+    selectedStudentId = id;
+    renderAll();
+  }
+
   async function addStudent() {
     if (!sName.value.trim()) return;
     const { data, error } = await sb.from("students").insert({
@@ -177,41 +211,40 @@
     if (error) return alert(error.message);
     sName.value = ""; sRate.value = ""; sTrans.value = "";
     students.unshift(data);
+    selectedStudentId = data.id;
     renderAll();
-    studentSelect.value = data.id;
-    renderReport();
   }
 
   async function toggleArchiveStudent() {
-    const sid = studentSelect.value;
-    const st = students.find(x => x.id === sid);
+    const st = students.find(x => x.id === selectedStudentId);
     if (!st) return;
     const nextState = !st.is_archived;
     const msg = nextState ? `أرشفة الطالب "${st.name}"؟ ستبقى زياراته محفوظة.` : `استعادة الطالب "${st.name}"؟`;
     if (!confirm(msg)) return;
-    const { error } = await sb.from("students").update({ is_archived: nextState }).eq("id", sid);
+    const { error } = await sb.from("students").update({ is_archived: nextState }).eq("id", st.id);
     if (error) return alert(error.message);
     st.is_archived = nextState;
+    selectedStudentId = null;
     renderAll();
   }
 
   async function addVisit() {
-    const sid = studentSelect.value;
-    if (!sid) return alert("اختر طالباً أولاً");
-    const st = students.find(x => x.id === sid);
-    const transportVal = vTrans.value !== "" ? Number(vTrans.value) : Number(st?.default_transport || 0);
+    const st = students.find(x => x.id === selectedStudentId);
+    if (!st) return alert("اختر طالباً أولاً");
+    const transportVal = vTrans.value !== "" ? Number(vTrans.value) : Number(st.default_transport || 0);
     const { data, error } = await sb.from("visits").insert({
       user_id: currentUser.id,
-      student_id: sid,
+      student_id: st.id,
       visit_date: vDate.value,
       hours: Number(vHours.value || 0),
-      hourly_rate: Number(st?.hourly_rate || 0),
+      hourly_rate: Number(st.hourly_rate || 0),
       transport: transportVal,
       discount: Number(vDiscount.value || 0),
       custom_total: vCustomTotal.value !== "" ? Number(vCustomTotal.value) : null
     }).select().single();
     if (error) return alert(error.message);
     vHours.value = ""; vTrans.value = ""; vDiscount.value = ""; vCustomTotal.value = "";
+    highlightHourChip(); highlightTransChip();
     visits.unshift(data);
     renderReport();
   }
@@ -220,18 +253,11 @@
     const v = visits.find(x => x.id === id);
     if (!v) return;
     editingVisitId = id;
-    eDate.value = v.visit_date;
-    eHours.value = v.hours;
-    eTrans.value = v.transport;
-    eDiscount.value = v.discount ?? 0;
-    eCustomTotal.value = v.custom_total ?? "";
+    eDate.value = v.visit_date; eHours.value = v.hours; eTrans.value = v.transport;
+    eDiscount.value = v.discount ?? 0; eCustomTotal.value = v.custom_total ?? "";
     editBox.classList.remove("hidden");
   }
-
-  function cancelVisitEdit() {
-    editingVisitId = null;
-    editBox.classList.add("hidden");
-  }
+  function cancelVisitEdit() { editingVisitId = null; editBox.classList.add("hidden"); }
 
   async function saveVisitEdit() {
     if (!editingVisitId) return;
@@ -266,21 +292,29 @@
   function renderAll() {
     const includeArchived = document.getElementById("showArchived").checked;
     const visibleStudents = students.filter(s => includeArchived ? true : !s.is_archived);
-    const prev = studentSelect.value;
+    if (!visibleStudents.some(s => s.id === selectedStudentId)) {
+      selectedStudentId = visibleStudents[0]?.id || null;
+    }
+
     studentSelect.innerHTML = visibleStudents.map(s =>
       `<option value="${s.id}">${s.name}${s.is_archived ? " (مؤرشف)" : ""} (${s.hourly_rate} ر.س/س)</option>`
     ).join("");
-    if (prev && visibleStudents.some(s => s.id === prev)) studentSelect.value = prev;
-    const st = students.find(s => s.id === studentSelect.value);
+    if (selectedStudentId) studentSelect.value = selectedStudentId;
+
+    studentTabs.innerHTML = visibleStudents.map(s =>
+      `<button type="button" class="tab ${s.id === selectedStudentId ? "active" : ""}" onclick="selectStudent('${s.id}')">${s.name}${s.is_archived ? " (مؤرشف)" : ""}</button>`
+    ).join("");
+
+    const st = visibleStudents.find(s => s.id === selectedStudentId);
+    activeStudentLabel.textContent = st ? `${st.name} — ${st.hourly_rate} ر.س/س` : "لا يوجد طالب مختار";
     if (st && vTrans.value === "") vTrans.placeholder = `مواصلات افتراضية (${st.default_transport})`;
     cancelVisitEdit();
     renderReport();
   }
 
   function renderReport() {
-    const sid = studentSelect.value;
-    const st = students.find(s => s.id === sid);
-    const list = visits.filter(v => v.student_id === sid);
+    const st = students.find(s => s.id === selectedStudentId);
+    const list = st ? visits.filter(v => v.student_id === st.id) : [];
     const gross = list.reduce((a, v) => a + visitTotal(v), 0);
     const hours = list.reduce((a, v) => a + Number(v.hours || 0), 0);
     const disc = Number(rDiscount.value || 0);
