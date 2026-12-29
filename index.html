@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>متابعة المدرس الخصوصي</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --bg:#f5f7fb; --card:#fff; --ink:#0f172a; --muted:#64748b; --pri:#0f766e; --line:#e2e8f0; }
+    * { box-sizing:border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--ink); padding:16px; }
+    .wrap { max-width:720px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+    h1,h2,h3 { margin:0 0 10px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    input,select,button { padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:15px; }
+    input,select { flex:1; min-width:140px; background:#fff; }
+    button { background:var(--pri); color:#fff; border:none; cursor:pointer; font-weight:600; }
+    button.sec { background:#e2e8f0; color:var(--ink); }
+    .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+    .chip { padding:6px 10px; border-radius:999px; background:#f1f5f9; color:var(--ink); border:1px solid var(--line); font-size:13px; }
+    .hidden { display:none; }
+    .item { border-top:1px solid var(--line); padding:10px 0; display:flex; justify-content:space-between; gap:8px; }
+    .muted { color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" id="authCard">
+    <h2>تسجيل دخول المدرس</h2>
+    <div class="row">
+      <input id="email" type="email" placeholder="البريد الإلكتروني" />
+      <input id="password" type="password" placeholder="كلمة المرور" />
+    </div>
+    <div class="row">
+      <button onclick="signIn()">دخول</button>
+      <button class="sec" onclick="signUp()">إنشاء حساب جديد</button>
+    </div>
+    <div class="muted" id="authMsg"></div>
+  </div>
+
+  <div class="hidden" id="appCard">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <div>
+          <h1 style="margin:0;">متابعة المدرس الخصوصي</h1>
+          <div class="muted" id="userEmail"></div>
+        </div>
+        <button class="sec" onclick="signOut()">خروج</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>إضافة طالب</h3>
+      <div class="row">
+        <input id="sName" placeholder="اسم الطالب" />
+        <input id="sRate" type="number" step="0.5" placeholder="سعر الساعة (ريال)" />
+        <input id="sTrans" type="number" step="1" placeholder="مواصلات افتراضية" />
+        <button onclick="addStudent()">حفظ</button>
+      </div>
+      <div class="row">
+        <select id="studentSelect" onchange="renderAll()"></select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>إضافة زيارة</h3>
+      <div class="row">
+        <input id="vDate" type="date" />
+        <input id="vHours" type="number" step="0.25" placeholder="عدد الساعات (مثال 1.5)" />
+        <input id="vTrans" type="number" step="1" placeholder="مواصلات الزيارة" />
+      </div>
+      <div class="chips" id="transChips"></div>
+      <div class="row">
+        <input id="vDiscount" type="number" step="1" placeholder="خصم على الزيارة (اختياري)" />
+        <input id="vCustomTotal" type="number" step="1" placeholder="صافي مخصص للزيارة (اختياري)" />
+        <button onclick="addVisit()">إضافة زيارة</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>التقرير والزيارات</h3>
+      <div class="row">
+        <input id="rDiscount" type="number" step="1" placeholder="خصم على التقرير" oninput="renderReport()" />
+        <input id="rNet" type="number" step="1" placeholder="أو تحديد الصافي مباشرة" oninput="renderReport()" />
+        <button class="sec" onclick="copyReport()">نسخ تقرير واتساب</button>
+      </div>
+      <div id="summary" style="font-weight:700;margin-bottom:8px;"></div>
+      <div id="visitsList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SUPABASE_URL = "PUT_YOUR_PROJECT_URL_HERE";
+  const SUPABASE_KEY = "PUT_YOUR_PUBLISHABLE_OR_ANON_KEY_HERE";
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let currentUser = null, students = [], visits = [];
+
+  document.getElementById("vDate").valueAsDate = new Date();
+  const chipsEl = document.getElementById("transChips");
+  [0,15,20,25,30,35,40].forEach(v => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = v + " ر.س";
+    b.onclick = () => document.getElementById("vTrans").value = v;
+    chipsEl.appendChild(b);
+  });
+
+  async function initAuth() {
+    const { data: { session } } = await sb.auth.getSession();
+    setSession(session);
+    sb.auth.onAuthStateChange((_e, s) => setSession(s));
+  }
+  function setSession(s) {
+    currentUser = s?.user || null;
+    document.getElementById("authCard").classList.toggle("hidden", !!currentUser);
+    document.getElementById("appCard").classList.toggle("hidden", !currentUser);
+    if (currentUser) {
+      document.getElementById("userEmail").textContent = currentUser.email;
+      loadData();
+    }
+  }
+  async function signIn() {
+    const { error } = await sb.auth.signInWithPassword({
+      email: email.value.trim(), password: password.value
+    });
+    authMsg.textContent = error ? error.message : "";
+  }
+  async function signUp() {
+    const { error } = await sb.auth.signUp({
+      email: email.value.trim(), password: password.value
+    });
+    authMsg.textContent = error ? error.message : "تم إنشاء الحساب، تحقق من بريدك إن طُلب التفعيل.";
+  }
+  async function signOut() { await sb.auth.signOut(); }
+
+  async function loadData() {
+    const sRes = await sb.from("students").select("*").order("created_at", { ascending: false });
+    const vRes = await sb.from("visits").select("*").order("visit_date", { ascending: false });
+    students = sRes.data || [];
+    visits = vRes.data || [];
+    renderAll();
+  }
+
+  async function addStudent() {
+    if (!sName.value.trim()) return;
+    const { data, error } = await sb.from("students").insert({
+      user_id: currentUser.id,
+      name: sName.value.trim(),
+      hourly_rate: Number(sRate.value || 0),
+      default_transport: Number(sTrans.value || 0)
+    }).select().single();
+    if (error) return alert(error.message);
+    sName.value = ""; sRate.value = ""; sTrans.value = "";
+    students.unshift(data);
+    renderAll();
+    studentSelect.value = data.id;
+    renderReport();
+  }
+
+  async function addVisit() {
+    const sid = studentSelect.value;
+    if (!sid) return alert("اختر طالباً أولاً");
+    const st = students.find(x => x.id === sid);
+    const transportVal = vTrans.value !== "" ? Number(vTrans.value) : Number(st?.default_transport || 0);
+    const { data, error } = await sb.from("visits").insert({
+      user_id: currentUser.id,
+      student_id: sid,
+      visit_date: vDate.value,
+      hours: Number(vHours.value || 0),
+      hourly_rate: Number(st?.hourly_rate || 0),
+      transport: transportVal,
+      discount: Number(vDiscount.value || 0),
+      custom_total: vCustomTotal.value !== "" ? Number(vCustomTotal.value) : null
+    }).select().single();
+    if (error) return alert(error.message);
+    vHours.value = ""; vTrans.value = ""; vDiscount.value = ""; vCustomTotal.value = "";
+    visits.unshift(data);
+    renderReport();
+  }
+
+  function visitTotal(v) {
+    if (v.custom_total !== null && v.custom_total !== undefined) return Number(v.custom_total);
+    return Math.max(0, (Number(v.hours) * Number(v.hourly_rate)) + Number(v.transport) - Number(v.discount || 0));
+  }
+
+  function renderAll() {
+    const prev = studentSelect.value;
+    studentSelect.innerHTML = students.map(s => `<option value="${s.id}">${s.name} (${s.hourly_rate} ر.س/س)</option>`).join("");
+    if (prev && students.some(s => s.id === prev)) studentSelect.value = prev;
+    const st = students.find(s => s.id === studentSelect.value);
+    if (st && vTrans.value === "") vTrans.placeholder = `مواصلات افتراضية (${st.default_transport})`;
+    renderReport();
+  }
+
+  function renderReport() {
+    const sid = studentSelect.value;
+    const st = students.find(s => s.id === sid);
+    const list = visits.filter(v => v.student_id === sid);
+    const gross = list.reduce((a, v) => a + visitTotal(v), 0);
+    const hours = list.reduce((a, v) => a + Number(v.hours || 0), 0);
+    const disc = Number(rDiscount.value || 0);
+    const net = rNet.value !== "" ? Number(rNet.value) : Math.max(0, gross - disc);
+    summary.textContent = st
+      ? `الطالب: ${st.name} | الزيارات: ${list.length} | الساعات: ${hours} | الإجمالي: ${gross} | الصافي: ${net} ر.س`
+      : "أضف طالباً للبدء.";
+    visitsList.innerHTML = list.map(v => `
+      <div class="item">
+        <div><strong>${v.visit_date}</strong> — ${v.hours} س + مواصلات ${v.transport}</div>
+        <div><strong>${visitTotal(v)} ر.س</strong></div>
+      </div>`).join("");
+  }
+
+  function copyReport() {
+    navigator.clipboard?.writeText(summary.textContent);
+    alert("تم نسخ ملخص التقرير.");
+  }
+
+  initAuth();
+</script>
+</body>
+</html>
